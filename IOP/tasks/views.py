@@ -1,0 +1,173 @@
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
+
+from allocation.engine import approve_recommendation, reject_recommendation, run_allocation
+from allocation.models import AllocationRun, CandidateRecommendation
+from audit.models import ActivityLog
+from notifications.models import Notification
+from teams.models import TeamMembership
+
+from .forms import TaskForm, TaskSkillRequirementFormSet, TaskTimeSlotFormSet
+from .models import Task
+
+
+def _lead_memberships(user):
+	return TeamMembership.objects.filter(
+		user=user,
+		role=TeamMembership.Role.LEAD,
+		is_active=True,
+		team__is_active=True,
+	).select_related('team')
+
+
+def _require_task_lead(user, task):
+	if not _lead_memberships(user).filter(team=task.team).exists():
+		raise PermissionDenied('You do not lead this task team.')
+
+
+@login_required
+def task_list(request):
+	memberships = _lead_memberships(request.user)
+	team_ids = memberships.values_list('team_id', flat=True)
+	tasks = Task.objects.filter(team_id__in=team_ids).select_related('team').order_by('deadline')
+	return render(request, 'tasks/task_list.html', {
+		'tasks': tasks,
+		'team_count': memberships.count(),
+		'open_count': tasks.filter(status=Task.Status.OPEN).count(),
+		'draft_count': tasks.filter(status=Task.Status.DRAFT).count(),
+	})
+
+
+@login_required
+def task_create(request):
+	if request.method == 'POST':
+		form = TaskForm(request.POST, user=request.user)
+		time_slots = TaskTimeSlotFormSet(request.POST, prefix='time_slots')
+		skill_requirements = TaskSkillRequirementFormSet(request.POST, prefix='skills')
+		task_form_valid = form.is_valid()
+		slots_valid = time_slots.is_valid()
+		skills_valid = skill_requirements.is_valid()
+		forms_valid = task_form_valid and slots_valid and skills_valid
+		if forms_valid:
+			fixed_slots = [slot for slot in time_slots.cleaned_data if slot and not slot.get('DELETE') and slot.get('start_at')]
+			if form.cleaned_data['scheduling_type'] == Task.SchedulingType.FIXED and not fixed_slots:
+				time_slots._non_form_errors = time_slots.error_class(['Fixed-time tasks need at least one required session.'])
+				forms_valid = False
+		if forms_valid:
+			with transaction.atomic():
+				task = form.save(commit=False)
+				if not _lead_memberships(request.user).filter(team=task.team).exists():
+					raise PermissionDenied('You do not lead the selected team.')
+				task.created_by = request.user
+				task.save()
+				time_slots.instance = task
+				skill_requirements.instance = task
+				time_slots.save()
+				skill_requirements.save()
+				ActivityLog.objects.create(
+					actor=request.user,
+					action='task.created',
+					entity_type='Task',
+					entity_id=str(task.pk),
+					metadata={'team_id': str(task.team_id), 'status': task.status},
+				)
+			messages.success(request, 'Task created successfully.')
+			return redirect('task-list')
+	else:
+		form = TaskForm(user=request.user)
+		time_slots = TaskTimeSlotFormSet(prefix='time_slots')
+		skill_requirements = TaskSkillRequirementFormSet(prefix='skills')
+	return render(request, 'tasks/task_form.html', {
+		'form': form,
+		'time_slots': time_slots,
+		'skill_requirements': skill_requirements,
+	})
+
+
+@login_required
+def task_allocation(request, task_id):
+	task = get_object_or_404(Task.objects.select_related('team'), pk=task_id)
+	_require_task_lead(request.user, task)
+	if request.method == 'POST':
+		try:
+			run = run_allocation(task, initiated_by=request.user)
+		except ValidationError as error:
+			messages.error(request, error.messages[0])
+			return redirect('task-allocation', task_id=task.pk)
+		ActivityLog.objects.create(
+			actor=request.user,
+			action='allocation.run_created',
+			entity_type='AllocationRun',
+			entity_id=str(run.pk),
+			metadata={'task_id': str(task.pk), 'status': run.status},
+		)
+		messages.success(request, 'Recommendations generated.' if run.status == AllocationRun.Status.COMPLETED else 'No feasible candidates found. Review the reasons below.')
+		return redirect('task-allocation', task_id=task.pk)
+
+	run = task.allocation_runs.first()
+	return render(request, 'tasks/allocation_review.html', {
+		'task': task,
+		'run': run,
+		'recommendations': run.recommendations.select_related('intern__user').all() if run else [],
+	})
+
+
+@login_required
+@require_POST
+def recommendation_approve(request, recommendation_id):
+	recommendation = get_object_or_404(
+		CandidateRecommendation.objects.select_related('allocation_run__task'),
+		pk=recommendation_id,
+	)
+	task = recommendation.allocation_run.task
+	_require_task_lead(request.user, task)
+	reason = request.POST.get('override_reason', '')
+	try:
+		assignment = approve_recommendation(recommendation.pk, approved_by=request.user, override_reason=reason)
+	except ValidationError as error:
+		messages.error(request, error.messages[0])
+		return redirect('task-allocation', task_id=task.pk)
+	Notification.objects.create(
+		recipient=assignment.intern.user,
+		notification_type=Notification.Type.OFFER,
+		title='You have a new task offer',
+		message=f'You have 48 hours to respond to “{assignment.task.title}”.',
+	)
+	ActivityLog.objects.create(
+		actor=request.user,
+		action='assignment.offer_created',
+		entity_type='TaskAssignment',
+		entity_id=str(assignment.pk),
+		metadata={'task_id': str(task.pk), 'intern_id': str(assignment.intern_id)},
+	)
+	messages.success(request, 'Offer sent. The intern has 48 hours to respond.')
+	return redirect('task-allocation', task_id=task.pk)
+
+
+@login_required
+@require_POST
+def recommendation_reject(request, recommendation_id):
+	recommendation = get_object_or_404(
+		CandidateRecommendation.objects.select_related('allocation_run__task'),
+		pk=recommendation_id,
+	)
+	task = recommendation.allocation_run.task
+	_require_task_lead(request.user, task)
+	try:
+		reject_recommendation(recommendation.pk, rejected_by=request.user)
+	except ValidationError as error:
+		messages.error(request, error.messages[0])
+	else:
+		ActivityLog.objects.create(
+			actor=request.user,
+			action='recommendation.rejected',
+			entity_type='CandidateRecommendation',
+			entity_id=str(recommendation.pk),
+			metadata={'task_id': str(task.pk)},
+		)
+		messages.success(request, 'Recommendation rejected.')
+	return redirect('task-allocation', task_id=task.pk)

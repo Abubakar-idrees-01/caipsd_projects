@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Team tasks · CAIPSD Intern Platform{% endblock %}
+{% block content %}
+<div class="dashboard-shell">
+  <div class="page-heading"><div><p class="eyebrow">TEAM LEAD WORKSPACE</p><h1>Tasks that move work forward.</h1><p class="muted">Create a clear brief, then let the team allocation process surface a fair shortlist.</p></div><a class="button button-primary" href="{% url 'task-create' %}">Create task <span aria-hidden="true">＋</span></a></div>
+  {% include 'partials/messages.html' %}
+  <section class="stat-grid"><article class="stat-card"><span class="stat-icon">◎</span><small>YOUR TEAMS</small><strong>{{ team_count }}</strong><span>Active lead memberships</span></article><article class="stat-card"><span class="stat-icon icon-mint">↗</span><small>OPEN TASKS</small><strong>{{ open_count }}</strong><span>Ready for allocation</span></article><article class="stat-card"><span class="stat-icon icon-coral">◷</span><small>DRAFTS</small><strong>{{ draft_count }}</strong><span>Still being prepared</span></article></section>
+  <section class="dashboard-card task-card"><div class="section-heading"><div><p class="eyebrow">TASK REQUESTS</p><h2>Tasks across your teams</h2></div></div>
+    {% if tasks %}<div class="table-scroll"><table class="data-table"><thead><tr><th>Task</th><th>Team</th><th>Priority</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>{% for task in tasks %}<tr><td><strong>{{ task.title }}</strong><small>{{ task.required_interns }} intern{{ task.required_interns|pluralize }} · {{ task.hours_per_intern }}h each</small></td><td>{{ task.team.name }}</td><td><span class="priority priority-{{ task.priority|lower }}">{{ task.get_priority_display }}</span></td><td>{{ task.deadline|date:'M j, Y' }}</td><td><span class="task-status status-{{ task.status|lower }}">{{ task.get_status_display }}</span></td><td><a class="table-link" href="{% url 'task-allocation' task.pk %}">{% if task.status == 'OPEN' %}Review matching <span>→</span>{% else %}View task <span>→</span>{% endif %}</a></td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty-state"><span class="empty-icon">✳</span><h3>Your task board is ready</h3><p>Create a task for one of your teams to get started. Only your active team members can be considered for allocation.</p><a class="button button-primary" href="{% url 'task-create' %}">Create your first task <span>→</span></a></div>{% endif %}
+  </section>
+</div>
+{% endblock %}

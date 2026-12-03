@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% block title %}Your workspace · CAIPSD Intern Platform{% endblock %}
+{% block content %}
+<div class="dashboard-shell"><div class="page-heading"><div><p class="eyebrow">YOUR WORKSPACE</p><h1>Good to see you, {{ user.first_name|default:user.email }}.</h1><p class="muted">Your CAIPSD work and team spaces will show up here.</p></div><span class="status-pill"><span></span> Account active</span></div>
+  <section class="workspace-shortcuts">{% if is_lead %}<a class="shortcut-card" href="{% url 'task-list' %}"><span class="shortcut-icon">↗</span><span><strong>Lead workspace</strong><small>Manage tasks and review matches</small></span><b>→</b></a>{% endif %}{% if is_intern %}<a class="shortcut-card" href="{% url 'my-assignments' %}"><span class="shortcut-icon shortcut-mint">✳</span><span><strong>My assignments</strong><small>{{ unread_notifications }} unread update{{ unread_notifications|pluralize }}</small></span><b>→</b></a>{% endif %}{% if user.is_staff %}<a class="shortcut-card" href="{% url 'admin:index' %}"><span class="shortcut-icon shortcut-coral">⚙</span><span><strong>Administration</strong><small>Manage platform records and teams</small></span><b>→</b></a>{% endif %}</section>
+  <section class="dashboard-card"><div class="section-heading"><div><p class="eyebrow">YOUR TEAMS</p><h2>Team spaces</h2></div></div>
+  {% if memberships %}<div class="team-list">{% for membership in memberships %}<article class="team-row"><span class="team-avatar">{{ membership.team.name|first|upper }}</span><div><h3>{{ membership.team.name }}</h3><p>{{ membership.get_role_display }}</p></div><span class="arrow-muted">→</span></article>{% endfor %}</div>{% else %}<div class="empty-state"><span class="empty-icon">✳</span><h3>Your next chapter starts here</h3><p>You are not part of a team yet. Your administrator can add you when your workspace is ready.</p></div>{% endif %}</section>
+</div>
+{% endblock %}

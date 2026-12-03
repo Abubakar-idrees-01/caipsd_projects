@@ -1,0 +1,12 @@
+.venv/
+.env
+.local_demo_credentials.txt
+__pycache__/
+*.py[cod]
+db.sqlite3
+staticfiles/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/

@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}Sign in · CAIPSD Intern Platform{% endblock %}
+{% block content %}
+<section class="auth-shell">
+  <div class="auth-card">
+    <a class="brand brand-dark" href="{% url 'home' %}"><span class="brand-mark">C</span><span>CAIPSD<span class="brand-sub">INTERN PLATFORM</span></span></a>
+    <p class="eyebrow">WELCOME BACK</p>
+    <h1>Sign in to your workspace</h1>
+    <p class="muted">Use your CAIPSD account to continue.</p>
+    {% if form.errors %}<div class="notice" role="alert">Email or password is incorrect. Please try again.</div>{% endif %}
+    <form method="post" class="form-stack">{% csrf_token %}
+      <label for="id_username">Email address</label>
+      <input id="id_username" name="username" type="email" autocomplete="email" required autofocus>
+      <label for="id_password">Password</label>
+      <input id="id_password" name="password" type="password" autocomplete="current-password" required>
+      <input type="hidden" name="next" value="{{ next }}">
+      <button class="button button-primary button-wide" type="submit">Sign in <span aria-hidden="true">→</span></button>
+    </form>
+    <p class="auth-foot">Access is managed by your CAIPSD team administrator.</p>
+  </div>
+</section>
+{% endblock %}

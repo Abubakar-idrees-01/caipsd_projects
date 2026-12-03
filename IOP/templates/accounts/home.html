@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block title %}CAIPSD Intern Platform · Work that grows with you{% endblock %}
+{% block content %}
+<div class="landing-shell">
+  <header class="landing-nav"><a class="brand" href="{% url 'home' %}"><span class="brand-mark">C</span><span>CAIPSD<span class="brand-sub">INTERN PLATFORM</span></span></a><a class="button button-outline" href="{% url 'login' %}">Sign in <span aria-hidden="true">↗</span></a></header>
+  <section class="hero">
+    <div class="hero-copy"><span class="eyebrow"><span class="eyebrow-dot"></span> PEOPLE · PURPOSE · PROGRESS</span><h1>Make good work<br>happen <span>together.</span></h1><p class="hero-text">A thoughtful space for interns and team leads to find the right work, make time for it, and grow through every project.</p><div class="hero-actions"><a class="button button-primary" href="{% url 'login' %}">Enter your workspace <span aria-hidden="true">→</span></a><span class="quiet-note">For CAIPSD interns and teams</span></div></div>
+    <div class="hero-art" aria-label="Abstract illustration of connected teams"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orbit orbit-three"></div><div class="art-core"><span class="art-spark">✳</span><strong>Good work<br>starts here.</strong><small>CAIPSD · INTERN PLATFORM</small></div><div class="float-card float-top"><span class="float-icon icon-mint">✦</span><span><b>Find your next step</b><small>Skills meet opportunity</small></span></div><div class="float-card float-bottom"><span class="float-icon icon-coral">↗</span><span><b>Grow as a team</b><small>Clear work. Real progress.</small></span></div><span class="sparkle sparkle-a">✳</span><span class="sparkle sparkle-b">✦</span></div>
+  </section>
+  <section class="feature-row"><article><span class="feature-number">01</span><div><h2>Work with clarity</h2><p>Know what is expected, when it is due, and who is there to support you.</p></div></article><article><span class="feature-number">02</span><div><h2>Make room to grow</h2><p>Bring your availability and strengths into every project match.</p></div></article><article><span class="feature-number">03</span><div><h2>Keep momentum</h2><p>Share progress, celebrate completions, and make the next move visible.</p></div></article></section>
+  <footer class="landing-footer"><span>CAIPSD · Intern Operations Platform</span><span>Built for people doing meaningful work.</span></footer>
+</div>
+{% endblock %}

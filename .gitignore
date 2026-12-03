@@ -1,1 +1,14 @@
-IOP/**
+IOP/DOC
+
+# Python environments and generated files
+IOP/.venv/
+IOP/**/__pycache__/
+IOP/**/*.py[cod]
+IOP/db.sqlite3
+IOP/.env
+IOP/staticfiles/
+IOP/.pytest_cache/
+IOP/.coverage
+IOP/htmlcov/
+IOP/.mypy_cache/
+IOP/.ruff_cache/
