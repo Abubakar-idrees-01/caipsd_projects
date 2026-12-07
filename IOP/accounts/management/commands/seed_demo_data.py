@@ -67,7 +67,6 @@ class Command(BaseCommand):
         with transaction.atomic():
             admin = self._ensure_user(*ADMIN_ACCOUNT, password_store=passwords, is_staff=True, is_superuser=True)
             all_intern_count = 0
-            sample_assignments = 0
 
             for team_data in TEAM_DEMOS:
                 lead = self._ensure_user(
@@ -203,7 +202,6 @@ class Command(BaseCommand):
                             approved_by=lead,
                             override_reason='Curated demo assignment to show this intern’s team workflow.',
                         )
-                        sample_assignments += 1
                     assignment.assigned_at = timezone.now()
                     if not assignment.weekly_hours.exists():
                         AssignmentWeeklyHours.objects.create(
@@ -283,9 +281,9 @@ class Command(BaseCommand):
                 f'Teams: {len(TEAM_DEMOS)}',
                 f'Team leads: {len(TEAM_DEMOS)}',
                 f'Active interns: {all_intern_count}',
-                f'New offers/tasks assigned this run: {sample_assignments}',
+                f'Active demo assignments: {TaskAssignment.objects.filter(task__team__name__startswith="Demo · ").exclude(status__in=(TaskAssignment.Status.DECLINED, TaskAssignment.Status.EXPIRED, TaskAssignment.Status.CANCELLED)).count()}',
                 '',
-                'Do not commit this file. It is ignored by IOP/.gitignore.',
+                'This credentials file is stored outside the Git repository.',
             ))
             CREDENTIALS_FILE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             CREDENTIALS_FILE.parent.chmod(0o700)
@@ -293,7 +291,10 @@ class Command(BaseCommand):
             CREDENTIALS_FILE.chmod(0o600)
 
         self.stdout.write(self.style.SUCCESS('Created four demo teams with team leads, 3–5 interns per team, and task offers.'))
-        self.stdout.write(f'Active demo interns: {all_intern_count}; assignments created this run: {sample_assignments}.')
+        active_assignments = TaskAssignment.objects.filter(
+            task__team__name__startswith='Demo · ',
+        ).exclude(status__in=(TaskAssignment.Status.DECLINED, TaskAssignment.Status.EXPIRED, TaskAssignment.Status.CANCELLED)).count()
+        self.stdout.write(f'Active demo interns: {all_intern_count}; active demo assignments: {active_assignments}.')
         self.stdout.write('All passwords are in ~/.config/caipsd/demo_credentials.txt outside the Git repository.')
 
     @staticmethod
