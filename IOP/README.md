@@ -16,7 +16,7 @@ Python 3.12 is recommended. SQLite is the local default; set `DATABASE_URL` to s
 
 The first screen is at `/`, sign-in at `/accounts/login/`, and Django administration at `/admin/`.
 
-Run `python manage.py seed_demo_data` to create local-only admin, lead, and intern accounts plus a demo team and task. It generates fresh passwords and stores them outside the repository at `~/.config/caipsd/IOP_LOCAL_DEMO_CREDENTIALS.txt` with owner-only permissions. Each run resets those sample passwords. Never use these accounts in production.
+Run `python manage.py seed_demo_data` to create local-only admin, four team leads, and 3–5 interns under each lead, plus realistic team skills, tasks, offers, and assignments. It generates fresh passwords and writes them to `~/.config/caipsd/demo_credentials.txt` outside the repository with owner-only permissions, so credentials cannot be pushed to GitHub. Each run resets demo lead passwords and creates fresh intern passwords as needed. Never use these accounts in production.
 
 ## Deployment notes
 
