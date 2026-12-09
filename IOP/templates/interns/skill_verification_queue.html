@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block title %}Skill verification · CAIPSD Intern Platform{% endblock %}
+{% block content %}
+<div class="dashboard-shell">
+  <a class="back-link" href="{% url 'task-list' %}">← Lead workspace</a>
+  <div class="page-heading"><div><p class="eyebrow">TEAM LEAD WORKSPACE</p><h1>Verify skills with confidence.</h1><p class="muted">Review self-declared skills from your active team members. Verification improves recommendation accuracy.</p></div><span class="status-pill"><span></span>{{ pending_count }} waiting</span></div>
+  {% include 'partials/messages.html' %}
+  <section class="dashboard-card verification-card"><div class="section-heading"><div><p class="eyebrow">SKILL VERIFICATION QUEUE</p><h2>Skills awaiting review</h2></div></div>
+    {% if pending_skills %}<div class="table-scroll"><table class="data-table"><thead><tr><th>Intern</th><th>Skill</th><th>Category</th><th>Proficiency</th><th>Experience</th><th></th></tr></thead><tbody>
+      {% for intern_skill in pending_skills %}<tr><td><strong>{{ intern_skill.intern.user.get_full_name|default:intern_skill.intern.user.email }}</strong><small>{{ intern_skill.intern.user.email }}</small></td><td>{{ intern_skill.skill.name }}</td><td>{{ intern_skill.skill.category|default:'—' }}</td><td><span class="skill-level">{{ intern_skill.proficiency }} / 5</span></td><td>{{ intern_skill.experience_months }} month{{ intern_skill.experience_months|pluralize }}</td><td><form method="post" action="{% url 'skill-verify' intern_skill.pk %}">{% csrf_token %}<button class="button button-primary verify-button" type="submit">Verify skill <span>✓</span></button></form></td></tr>{% endfor %}
+    </tbody></table></div>{% else %}<div class="empty-state"><span class="empty-icon">✓</span><h3>Your queue is clear</h3><p>New skills declared by interns on your teams will appear here for review.</p></div>{% endif %}
+  </section>
+</div>
+{% endblock %}
