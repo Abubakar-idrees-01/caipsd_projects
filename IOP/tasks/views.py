@@ -89,6 +89,93 @@ def task_create(request):
 
 
 @login_required
+def task_edit(request, task_id):
+	task = get_object_or_404(Task.objects.select_related('team'), pk=task_id)
+	_require_task_lead(request.user, task)
+	if task.status not in (Task.Status.DRAFT, Task.Status.OPEN) or task.assignments.exists() or task.allocation_runs.exists():
+		messages.error(request, 'Only draft or open tasks with no assignments or allocation runs can be edited. Create a new allocation run after saving changes.')
+		return redirect('task-list')
+
+	if request.method == 'POST':
+		form = TaskForm(request.POST, instance=task, user=request.user)
+		time_slots = TaskTimeSlotFormSet(request.POST, instance=task, prefix='time_slots')
+		skill_requirements = TaskSkillRequirementFormSet(request.POST, instance=task, prefix='skills')
+		task_form_valid = form.is_valid()
+		slots_valid = time_slots.is_valid()
+		skills_valid = skill_requirements.is_valid()
+		forms_valid = task_form_valid and slots_valid and skills_valid
+		if forms_valid:
+			fixed_slots = [slot for slot in time_slots.cleaned_data if slot and not slot.get('DELETE') and slot.get('start_at')]
+			if form.cleaned_data['scheduling_type'] == Task.SchedulingType.FIXED and not fixed_slots:
+				time_slots._non_form_errors = time_slots.error_class(['Fixed-time tasks need at least one required session.'])
+				forms_valid = False
+		if forms_valid:
+			with transaction.atomic():
+				locked_task = Task.objects.select_for_update().get(pk=task.pk)
+				if locked_task.status not in (Task.Status.DRAFT, Task.Status.OPEN) or locked_task.assignments.exists() or locked_task.allocation_runs.exists():
+					messages.error(request, 'This task became unavailable for editing. Refresh the task list.')
+					return redirect('task-list')
+				updated_task = form.save(commit=False)
+				if not _lead_memberships(request.user).filter(team=updated_task.team).exists():
+					raise PermissionDenied('You do not lead the selected team.')
+				updated_task.save()
+				time_slots.instance = updated_task
+				skill_requirements.instance = updated_task
+				time_slots.save()
+				skill_requirements.save()
+				ActivityLog.objects.create(
+					actor=request.user,
+					action='task.updated',
+					entity_type='Task',
+					entity_id=str(updated_task.pk),
+					metadata={'team_id': str(updated_task.team_id), 'status': updated_task.status},
+				)
+			messages.success(request, 'Task changes saved.')
+			return redirect('task-list')
+	else:
+		form = TaskForm(instance=task, user=request.user)
+		time_slots = TaskTimeSlotFormSet(instance=task, prefix='time_slots')
+		skill_requirements = TaskSkillRequirementFormSet(instance=task, prefix='skills')
+	return render(request, 'tasks/task_form.html', {
+		'task': task,
+		'form': form,
+		'time_slots': time_slots,
+		'skill_requirements': skill_requirements,
+	})
+
+
+@login_required
+def task_cancel(request, task_id):
+	task = get_object_or_404(Task.objects.select_related('team'), pk=task_id)
+	_require_task_lead(request.user, task)
+	if task.status not in (Task.Status.DRAFT, Task.Status.OPEN) or task.assignments.exists():
+		messages.error(request, 'Only draft or open tasks without assignment history can be cancelled here.')
+		return redirect('task-list')
+	if request.method == 'POST':
+		reason = request.POST.get('reason', '').strip()
+		if not reason:
+			messages.error(request, 'Add a reason before cancelling this task.')
+			return render(request, 'tasks/task_cancel.html', {'task': task})
+		with transaction.atomic():
+			locked_task = Task.objects.select_for_update().get(pk=task.pk)
+			if locked_task.status not in (Task.Status.DRAFT, Task.Status.OPEN) or locked_task.assignments.exists():
+				messages.error(request, 'This task became unavailable for cancellation.')
+				return redirect('task-list')
+			locked_task.status = Task.Status.CANCELLED
+			locked_task.save(update_fields=('status', 'updated_at'))
+			ActivityLog.objects.create(
+				actor=request.user,
+				action='task.cancelled',
+				entity_type='Task',
+				entity_id=str(task.pk),
+				metadata={'team_id': str(task.team_id), 'reason': reason},
+			)
+		messages.success(request, 'Task cancelled and recorded in the activity log.')
+		return redirect('task-list')
+	return render(request, 'tasks/task_cancel.html', {'task': task})
+
+
+@login_required
 def task_allocation(request, task_id):
 	task = get_object_or_404(Task.objects.select_related('team'), pk=task_id)
 	_require_task_lead(request.user, task)

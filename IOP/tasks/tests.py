@@ -5,6 +5,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
+from allocation.engine import run_allocation
+from audit.models import ActivityLog
 from tasks.models import Task
 from teams.models import Team, TeamMembership
 
@@ -46,6 +48,8 @@ class LeadTaskViewsTests(TestCase):
 		self.assertEqual(response.status_code, 200)
 		self.assertContains(response, self.task.title)
 		self.assertNotContains(response, other_task.title)
+		self.assertContains(response, reverse('task-edit', args=(self.task.pk,)))
+		self.assertContains(response, reverse('task-cancel', args=(self.task.pk,)))
 
 	def test_non_lead_cannot_open_another_teams_allocation_page(self):
 		self.client.force_login(self.other_lead)
@@ -117,3 +121,63 @@ class LeadTaskViewsTests(TestCase):
 		self.assertEqual(response.status_code, 200)
 		self.assertContains(response, 'Fixed-time tasks need at least one required session.', html=False)
 		self.assertFalse(Task.objects.filter(title='Attend team review').exists())
+
+	def test_team_lead_can_edit_unallocated_task(self):
+		self.client.force_login(self.lead)
+		deadline = timezone.localtime(timezone.now() + timedelta(days=5)).strftime('%Y-%m-%dT%H:%M')
+		response = self.client.post(reverse('task-edit', args=(self.task.pk,)), {
+			'team': str(self.team.pk),
+			'title': 'Prepare the revised social post',
+			'description': 'Use the updated campaign brief.',
+			'priority': Task.Priority.HIGH,
+			'scheduling_type': Task.SchedulingType.FLEXIBLE,
+			'deadline': deadline,
+			'required_interns': '2',
+			'hours_per_intern': '3',
+			'min_session_minutes': '60',
+			'status': Task.Status.OPEN,
+			'time_slots-TOTAL_FORMS': '3',
+			'time_slots-INITIAL_FORMS': '0',
+			'skills-TOTAL_FORMS': '3',
+			'skills-INITIAL_FORMS': '0',
+		})
+
+		self.assertRedirects(response, reverse('task-list'))
+		self.task.refresh_from_db()
+		self.assertEqual(self.task.title, 'Prepare the revised social post')
+		self.assertEqual(self.task.required_interns, 2)
+		self.assertEqual(self.task.priority, Task.Priority.HIGH)
+		self.assertTrue(ActivityLog.objects.filter(actor=self.lead, action='task.updated', entity_id=str(self.task.pk)).exists())
+
+	def test_task_cancellation_requires_reason_and_keeps_audit_history(self):
+		self.client.force_login(self.lead)
+		cancel_url = reverse('task-cancel', args=(self.task.pk,))
+		self.assertEqual(self.client.get(cancel_url).status_code, 200)
+
+		response = self.client.post(cancel_url, {'reason': ''})
+		self.assertEqual(response.status_code, 200)
+		self.task.refresh_from_db()
+		self.assertEqual(self.task.status, Task.Status.OPEN)
+
+		response = self.client.post(cancel_url, {'reason': 'Request withdrawn by the project owner.'})
+
+		self.assertRedirects(response, reverse('task-list'))
+		self.task.refresh_from_db()
+		self.assertEqual(self.task.status, Task.Status.CANCELLED)
+		log = ActivityLog.objects.get(actor=self.lead, action='task.cancelled', entity_id=str(self.task.pk))
+		self.assertEqual(log.metadata['reason'], 'Request withdrawn by the project owner.')
+
+	def test_task_with_allocation_run_cannot_be_edited_stale(self):
+		self.client.force_login(self.lead)
+		run_allocation(self.task, initiated_by=self.lead)
+
+		response = self.client.get(reverse('task-edit', args=(self.task.pk,)))
+
+		self.assertRedirects(response, reverse('task-list'))
+		self.task.refresh_from_db()
+		self.assertEqual(self.task.title, 'Prepare social post')
+
+	def test_non_team_lead_cannot_edit_or_cancel_another_teams_task(self):
+		self.client.force_login(self.other_lead)
+		self.assertEqual(self.client.get(reverse('task-edit', args=(self.task.pk,))).status_code, 403)
+		self.assertEqual(self.client.get(reverse('task-cancel', args=(self.task.pk,))).status_code, 403)

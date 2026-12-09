@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Cancel task · CAIPSD Intern Platform{% endblock %}
+{% block content %}
+<div class="dashboard-shell narrow-shell">
+  <a class="back-link" href="{% url 'task-list' %}">← Back to tasks</a>
+  <div class="page-heading compact-heading"><div><p class="eyebrow">TEAM LEAD WORKSPACE</p><h1>Cancel this task?</h1><p class="muted">This task has no assignments yet. Cancellation will keep the task and reason in the audit history.</p></div></div>
+  {% include 'partials/messages.html' %}
+  <section class="dashboard-card cancel-card"><p class="eyebrow">TASK TO CANCEL</p><h2>{{ task.title }}</h2><p>{{ task.team.name }} · {{ task.get_status_display }} · due {{ task.deadline|date:'M j, Y' }}</p>
+    <form method="post" class="cancel-form">{% csrf_token %}<div class="field"><label for="id_reason">Why is this task being cancelled?</label><textarea id="id_reason" name="reason" rows="3" maxlength="1000" required placeholder="Give your team a short explanation.">{{ request.POST.reason }}</textarea></div><div class="form-actions"><a class="button button-outline" href="{% url 'task-list' %}">Keep task</a><button class="button button-danger" type="submit">Cancel task</button></div></form>
+  </section>
+</div>
+{% endblock %}
