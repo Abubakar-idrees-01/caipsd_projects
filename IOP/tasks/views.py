@@ -8,6 +8,8 @@ from django.views.decorators.http import require_POST
 from allocation.engine import approve_recommendation, reject_recommendation, run_allocation
 from allocation.models import AllocationRun, CandidateRecommendation
 from audit.models import ActivityLog
+from assignments.forms import CompletionFeedbackForm
+from assignments.models import CompletionFeedback, TaskAssignment
 from notifications.models import Notification
 from teams.models import TeamMembership
 
@@ -196,10 +198,25 @@ def task_allocation(request, task_id):
 		return redirect('task-allocation', task_id=task.pk)
 
 	run = task.allocation_runs.first()
+	completed_assignments = task.assignments.filter(
+		status=TaskAssignment.Status.COMPLETED,
+	).select_related('intern__user').order_by('-completed_at', '-assigned_at')
+	feedback_by_assignment = {
+		feedback.assignment_id: feedback
+		for feedback in CompletionFeedback.objects.filter(assignment__in=completed_assignments)
+	}
+	feedback_rows = [
+		{
+			'assignment': assignment,
+			'form': CompletionFeedbackForm(instance=feedback_by_assignment.get(assignment.pk)),
+		}
+		for assignment in completed_assignments
+	]
 	return render(request, 'tasks/allocation_review.html', {
 		'task': task,
 		'run': run,
 		'recommendations': run.recommendations.select_related('intern__user').all() if run else [],
+		'feedback_rows': feedback_rows,
 	})
 
 

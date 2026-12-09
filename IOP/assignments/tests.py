@@ -3,12 +3,13 @@ from decimal import Decimal
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
 from availability.services import get_committed_hours
 from availability.models import WeeklyCapacityOverride
-from assignments.models import AssignmentWeeklyHours, TaskAssignment
+from assignments.models import AssignmentWeeklyHours, CompletionFeedback, TaskAssignment
 from assignments.services import OfferExpired, expire_offers, post_progress, respond_to_offer
 from audit.models import ActivityLog
 from interns.models import InternProfile
@@ -84,3 +85,49 @@ class AssignmentWorkflowTests(TestCase):
 			post_progress(self.assignment.pk, user=self.intern_user, progress_percentage=25, hours_spent=Decimal('0'))
 		with self.assertRaisesMessage(ValidationError, 'Reported hours exceed the allocated task hours.'):
 			post_progress(self.assignment.pk, user=self.intern_user, progress_percentage=75, hours_spent=Decimal('3'))
+
+	def test_team_lead_can_rate_completed_assignment(self):
+		respond_to_offer(self.assignment.pk, user=self.intern_user, accept=True)
+		post_progress(self.assignment.pk, user=self.intern_user, progress_percentage=100, hours_spent=Decimal('4'))
+		self.client.force_login(self.lead)
+
+		response = self.client.post(reverse('completion-feedback', args=(self.assignment.pk,)), {
+			'rating': '5',
+			'on_time': 'True',
+			'comment': 'Clear, careful work and a helpful handover.',
+			'suggested_proficiency_change': '1',
+		})
+
+		self.assertRedirects(response, reverse('task-allocation', args=(self.task.pk,)))
+		feedback = CompletionFeedback.objects.get(assignment=self.assignment)
+		self.assertEqual(feedback.rated_by, self.lead)
+		self.assertEqual(feedback.rating, 5)
+		self.assertTrue(feedback.on_time)
+		self.assertEqual(feedback.suggested_proficiency_change, 1)
+		self.assertTrue(ActivityLog.objects.filter(actor=self.lead, action='assignment.completion_feedback_saved').exists())
+		self.assertTrue(Notification.objects.filter(recipient=self.intern_user, title='Your work received team feedback').exists())
+		review = self.client.get(reverse('task-allocation', args=(self.task.pk,)))
+		self.assertEqual(review.status_code, 200)
+		self.assertContains(review, 'COMPLETION FEEDBACK')
+		self.assertContains(review, 'Update feedback')
+
+	def test_only_lead_for_assignment_team_can_submit_feedback(self):
+		respond_to_offer(self.assignment.pk, user=self.intern_user, accept=True)
+		post_progress(self.assignment.pk, user=self.intern_user, progress_percentage=100, hours_spent=Decimal('4'))
+		other_team = Team.objects.create(name='Other Feedback Team')
+		TeamMembership.objects.create(user=self.other_user, team=other_team, role=TeamMembership.Role.LEAD)
+		self.client.force_login(self.other_user)
+
+		response = self.client.post(reverse('completion-feedback', args=(self.assignment.pk,)), {
+			'rating': '4', 'on_time': 'True', 'comment': '', 'suggested_proficiency_change': '',
+		})
+
+		self.assertEqual(response.status_code, 404)
+		self.assertFalse(CompletionFeedback.objects.filter(assignment=self.assignment).exists())
+
+	def test_incomplete_assignment_cannot_be_rated(self):
+		self.client.force_login(self.lead)
+		response = self.client.post(reverse('completion-feedback', args=(self.assignment.pk,)), {
+			'rating': '4', 'on_time': 'True', 'comment': '', 'suggested_proficiency_change': '',
+		})
+		self.assertEqual(response.status_code, 404)

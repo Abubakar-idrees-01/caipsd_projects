@@ -3,13 +3,16 @@ from decimal import Decimal, InvalidOperation
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from audit.models import ActivityLog
 from notifications.models import Notification
+from teams.models import TeamMembership
 
-from .models import TaskAssignment
+from .forms import CompletionFeedbackForm
+from .models import CompletionFeedback, TaskAssignment
 from .services import post_progress, respond_to_offer
 
 
@@ -83,3 +86,56 @@ def mark_notification_read(request, notification_id):
 			entity_id=str(notification.pk),
 		)
 	return redirect(request.POST.get('next') or 'my-assignments')
+
+
+@login_required
+@require_POST
+def completion_feedback(request, assignment_id):
+	assignment = get_object_or_404(
+		TaskAssignment.objects.filter(
+			pk=assignment_id,
+			status=TaskAssignment.Status.COMPLETED,
+			task__team__is_active=True,
+			task__team__memberships__user=request.user,
+			task__team__memberships__role=TeamMembership.Role.LEAD,
+			task__team__memberships__is_active=True,
+		).distinct(),
+	)
+	with transaction.atomic():
+		assignment = TaskAssignment.objects.select_for_update().get(pk=assignment.pk)
+		if assignment.status != TaskAssignment.Status.COMPLETED:
+			messages.error(request, 'Feedback can only be recorded after an assignment is completed.')
+			return redirect('task-allocation', task_id=assignment.task_id)
+		feedback_instance = CompletionFeedback.objects.filter(assignment=assignment).first()
+		form = CompletionFeedbackForm(request.POST, instance=feedback_instance)
+		if not form.is_valid():
+			errors = '; '.join(
+				f'{field}: {", ".join(error_list)}'
+				for field, error_list in form.errors.items()
+			)
+			messages.error(request, errors or 'Please review the feedback form.')
+			return redirect('task-allocation', task_id=assignment.task_id)
+		feedback = form.save(commit=False)
+		feedback.assignment = assignment
+		feedback.rated_by = request.user
+		feedback.save()
+		ActivityLog.objects.create(
+			actor=request.user,
+			action='assignment.completion_feedback_saved',
+			entity_type='CompletionFeedback',
+			entity_id=str(feedback.pk),
+			metadata={
+				'assignment_id': str(assignment.pk),
+				'rating': feedback.rating,
+				'on_time': feedback.on_time,
+				'suggested_proficiency_change': feedback.suggested_proficiency_change,
+			},
+		)
+		Notification.objects.create(
+			recipient=assignment.intern.user,
+			notification_type=Notification.Type.ASSIGNMENT,
+			title='Your work received team feedback',
+			message=f'Your team lead rated “{assignment.task.title}” {feedback.rating} out of 5.',
+		)
+	messages.success(request, 'Completion feedback saved. It will inform future recommendation reliability scores.')
+	return redirect('task-allocation', task_id=assignment.task_id)
