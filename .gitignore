@@ -1,5 +1,3 @@
-IOP/DOC
-
 # Python environments and generated files
 IOP/.venv/
 IOP/**/__pycache__/
