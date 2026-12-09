@@ -13,7 +13,8 @@ from teams.models import TeamMembership
 
 from .forms import CompletionFeedbackForm
 from .models import CompletionFeedback, TaskAssignment
-from .services import post_progress, respond_to_offer
+from .services import post_progress, reassign_accepted_work, respond_to_offer
+from allocation.models import AllocationRun
 
 
 @login_required
@@ -148,3 +149,25 @@ def completion_feedback(request, assignment_id):
 		)
 	messages.success(request, 'Completion feedback saved. It will inform future recommendation reliability scores.')
 	return redirect('task-allocation', task_id=assignment.task_id)
+
+
+@login_required
+@require_POST
+def reassign_work(request, assignment_id):
+	reason = request.POST.get('reason', '')
+	try:
+		replacement_task, run = reassign_accepted_work(
+			assignment_id,
+			lead=request.user,
+			reason=reason,
+		)
+	except ValidationError as error:
+		messages.error(request, error.messages[0])
+		return redirect('task-list')
+	messages.success(
+		request,
+		'Remaining work has no feasible candidates yet; review constraints or adjust availability.'
+		if run.status == AllocationRun.Status.NO_FEASIBLE
+		else 'Remaining work was reassessed. Review the new recommendations before sending another offer.',
+	)
+	return redirect('task-allocation', task_id=replacement_task.pk)

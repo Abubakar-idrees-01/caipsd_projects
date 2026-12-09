@@ -198,6 +198,9 @@ def task_allocation(request, task_id):
 		return redirect('task-allocation', task_id=task.pk)
 
 	run = task.allocation_runs.first()
+	active_assignments = task.assignments.filter(
+		status__in=(TaskAssignment.Status.ACCEPTED, TaskAssignment.Status.IN_PROGRESS),
+	).select_related('intern__user').prefetch_related('progress_updates').order_by('-assigned_at')
 	completed_assignments = task.assignments.filter(
 		status=TaskAssignment.Status.COMPLETED,
 	).select_related('intern__user').order_by('-completed_at', '-assigned_at')
@@ -216,6 +219,7 @@ def task_allocation(request, task_id):
 		'task': task,
 		'run': run,
 		'recommendations': run.recommendations.select_related('intern__user').all() if run else [],
+		'active_assignments': active_assignments,
 		'feedback_rows': feedback_rows,
 	})
 
@@ -241,6 +245,21 @@ def recommendation_approve(request, recommendation_id):
 		title='You have a new task offer',
 		message=f'You have 48 hours to respond to “{assignment.task.title}”.',
 	)
+	if assignment.task.reassignment_of_id:
+		previous_assignment = assignment.task.reassignment_of
+		Notification.objects.create(
+			recipient=previous_assignment.intern.user,
+			notification_type=Notification.Type.ASSIGNMENT,
+			title='A new intern was offered the remaining work',
+			message=f'{assignment.intern.user.get_full_name() or assignment.intern.user.email} received the remaining work on “{assignment.task.title.removeprefix("Remaining work: ")}”.',
+		)
+		ActivityLog.objects.create(
+			actor=request.user,
+			action='assignment.replacement_offer_created',
+			entity_type='TaskAssignment',
+			entity_id=str(assignment.pk),
+			metadata={'reassigned_from': str(previous_assignment.pk)},
+		)
 	ActivityLog.objects.create(
 		actor=request.user,
 		action='assignment.offer_created',

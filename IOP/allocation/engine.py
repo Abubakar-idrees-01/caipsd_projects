@@ -315,6 +315,8 @@ def run_allocation(task, *, initiated_by) -> AllocationRun:
             user__memberships__role=TeamMembership.Role.INTERN,
             user__memberships__is_active=True,
         ).select_related('user').distinct()
+        if task.reassignment_of_id:
+            candidates = candidates.exclude(pk=task.reassignment_of.intern_id)
         rows = []
         for profile in candidates:
             result = evaluate_candidate(task, profile)
@@ -380,6 +382,14 @@ def approve_recommendation(recommendation_id, *, approved_by, override_reason: s
             offer_expires_at=timezone.now() + timedelta(hours=48),
             override_reason=override_reason.strip() if is_override else '',
         )
+        if task.reassignment_of_id:
+            previous_assignment = TaskAssignment.objects.select_for_update().get(pk=task.reassignment_of_id)
+            if previous_assignment.replaced_by_id:
+                raise ValidationError('A replacement assignment already exists for this work.')
+            if previous_assignment.status != TaskAssignment.Status.CANCELLED:
+                raise ValidationError('The original assignment is not closed for reassignment.')
+            previous_assignment.replaced_by = assignment
+            previous_assignment.save(update_fields=('replaced_by',))
         plan = revalidated.weekly_plan
         for week in plan:
             AssignmentWeeklyHours.objects.create(

@@ -6,8 +6,12 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
+from allocation.engine import run_allocation
+from allocation.models import AllocationRun
 from audit.models import ActivityLog
 from notifications.models import Notification
+from tasks.models import Task, TaskSkillRequirement, TaskTimeSlot
+from teams.models import TeamMembership
 
 from .models import TaskAssignment, TaskProgressUpdate
 
@@ -125,6 +129,131 @@ def post_progress(assignment_id, *, user, progress_percentage: int, hours_spent:
             message=f'{user.get_full_name() or user.email} updated “{assignment.task.title}” to {progress_percentage}%.',
         )
         return update
+
+
+def reassign_accepted_work(assignment_id, *, lead, reason: str) -> tuple[Task, AllocationRun]:
+    """Close accepted work and create a scored task for its uncompleted effort."""
+    reason = reason.strip()
+    if not reason:
+        raise ValidationError('A reason is required before accepted work can be reassigned.')
+
+    with transaction.atomic():
+        assignment = TaskAssignment.objects.select_for_update().select_related(
+            'task__team', 'intern__user',
+        ).get(pk=assignment_id)
+        if not TeamMembership.objects.filter(
+            user=lead,
+            team=assignment.task.team,
+            role=TeamMembership.Role.LEAD,
+            is_active=True,
+            team__is_active=True,
+        ).exists():
+            raise PermissionDenied('Only an active lead for this task team can reassign work.')
+        if assignment.status not in (TaskAssignment.Status.ACCEPTED, TaskAssignment.Status.IN_PROGRESS):
+            raise ValidationError('Only accepted or in-progress assignments can be reassigned here.')
+        logged_hours = assignment.progress_updates.aggregate(total=Sum('hours_spent'))['total'] or Decimal('0')
+        remaining_hours = Decimal(assignment.allocated_hours) - Decimal(logged_hours)
+        if remaining_hours <= 0:
+            raise ValidationError('There are no uncompleted hours left to reassign.')
+        if assignment.task.deadline <= timezone.now():
+            raise ValidationError('The task deadline has passed; extend the deadline before reassigning work.')
+        now = timezone.now()
+        future_fixed_slots = []
+        if assignment.task.scheduling_type == Task.SchedulingType.FIXED:
+            future_fixed_slots = list(assignment.task.time_slots.filter(
+                required=True,
+                start_at__gte=now,
+                end_at__lte=assignment.task.deadline,
+            ).order_by('start_at'))
+            for previous_slot, next_slot in zip(future_fixed_slots, future_fixed_slots[1:]):
+                if next_slot.start_at < previous_slot.end_at:
+                    raise ValidationError('The remaining fixed sessions overlap; correct the schedule before reassignment.')
+            future_hours = sum(
+                (Decimal(str((slot.end_at - slot.start_at).total_seconds())) / Decimal('3600') for slot in future_fixed_slots),
+                Decimal('0'),
+            )
+            if future_hours < remaining_hours:
+                raise ValidationError('Not enough future fixed sessions remain for the uncompleted work. Reschedule the task before reassigning it.')
+
+        source_task = assignment.task
+        replacement_task = Task.objects.create(
+            team=source_task.team,
+            created_by=lead,
+            reassignment_of=assignment,
+            title=f'Remaining work: {source_task.title}'[:180],
+            description=f'{source_task.description}\n\nReassignment handover: {reason}',
+            priority=source_task.priority,
+            scheduling_type=source_task.scheduling_type,
+            start_at=now,
+            deadline=source_task.deadline,
+            required_interns=1,
+            hours_per_intern=remaining_hours,
+            min_session_minutes=source_task.min_session_minutes,
+            needs_continuous_block=source_task.needs_continuous_block,
+            is_training=source_task.is_training,
+            status=Task.Status.OPEN,
+        )
+        TaskSkillRequirement.objects.bulk_create([
+            TaskSkillRequirement(
+                task=replacement_task,
+                skill=requirement.skill,
+                minimum_proficiency=requirement.minimum_proficiency,
+                is_mandatory=requirement.is_mandatory,
+                require_verified=requirement.require_verified,
+            )
+            for requirement in source_task.skill_requirements.select_related('skill').all()
+        ])
+        if future_fixed_slots:
+            TaskTimeSlot.objects.bulk_create([
+                TaskTimeSlot(
+                    task=replacement_task,
+                    start_at=slot.start_at,
+                    end_at=slot.end_at,
+                    required=True,
+                )
+                for slot in future_fixed_slots
+            ])
+
+        assignment.status = TaskAssignment.Status.CANCELLED
+        assignment.closed_reason = f'Reassigned by {lead.get_full_name() or lead.email}: {reason}'
+        assignment.save(update_fields=('status', 'closed_reason'))
+        other_active_assignments = source_task.assignments.filter(
+            status__in=(
+                TaskAssignment.Status.OFFERED,
+                TaskAssignment.Status.ACCEPTED,
+                TaskAssignment.Status.IN_PROGRESS,
+            ),
+        ).exclude(pk=assignment.pk).exists()
+        if not other_active_assignments and source_task.status != Task.Status.CANCELLED:
+            source_task.status = Task.Status.CANCELLED
+            source_task.save(update_fields=('status', 'updated_at'))
+        run = run_allocation(replacement_task, initiated_by=lead)
+        ActivityLog.objects.create(
+            actor=lead,
+            action='assignment.accepted_work_reassigned',
+            entity_type='TaskAssignment',
+            entity_id=str(assignment.pk),
+            metadata={
+                'replacement_task_id': str(replacement_task.pk),
+                'allocation_run_id': str(run.pk),
+                'reason': reason,
+                'logged_hours': str(logged_hours),
+                'remaining_hours': str(remaining_hours),
+            },
+        )
+        Notification.objects.create(
+            recipient=assignment.intern.user,
+            notification_type=Notification.Type.ASSIGNMENT,
+            title='Your assignment was reassigned',
+            message=f'“{source_task.title}” was reassigned. Your {logged_hours} logged hour(s) remain recorded. Reason: {reason}',
+        )
+        Notification.objects.create(
+            recipient=lead,
+            notification_type=Notification.Type.ASSIGNMENT,
+            title='Remaining work is ready for allocation',
+            message=f'{remaining_hours} hour(s) of “{source_task.title}” are ready for a new recommendation run.',
+        )
+        return replacement_task, run
 
 
 def expire_offers(*, now=None) -> int:

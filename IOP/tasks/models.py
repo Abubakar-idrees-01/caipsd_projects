@@ -31,6 +31,13 @@ class Task(models.Model):
 	id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
 	team = models.ForeignKey(Team, on_delete=models.PROTECT, related_name='tasks')
 	created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='created_tasks')
+	reassignment_of = models.ForeignKey(
+		'assignments.TaskAssignment',
+		on_delete=models.SET_NULL,
+		null=True,
+		blank=True,
+		related_name='reassignment_tasks',
+	)
 	title = models.CharField(max_length=180)
 	description = models.TextField()
 	priority = models.CharField(max_length=10, choices=Priority.choices, default=Priority.MEDIUM)
