@@ -101,10 +101,7 @@ class AvailabilitySelfServiceTests(TestCase):
 			'slots-1-is_active': 'on',
 		})
 
-		self.assertEqual(response.status_code, 302, {
-			'formset': response.context['slots_formset'].errors,
-			'non_form': response.context['slots_formset'].non_form_errors(),
-		})
+		self.assertEqual(response.status_code, 302)
 		self.assertEqual(response.url, reverse('intern-availability'))
 		self.assertEqual(self.profile.availability_slots.filter(is_active=True).count(), 2)
 		self.assertTrue(ActivityLog.objects.filter(actor=self.user, action='intern.availability_updated').exists())

@@ -36,10 +36,7 @@ class InternProfileSelfServiceTests(TestCase):
 			'skills-0-experience_months': '8',
 		})
 
-		self.assertEqual(response.status_code, 302, {
-			'profile': response.context['profile_form'].errors,
-			'skills': response.context['skills_formset'].errors,
-		})
+		self.assertEqual(response.status_code, 302)
 		self.assertEqual(response.url, reverse('intern-profile'))
 		self.user.refresh_from_db()
 		self.profile.refresh_from_db()
@@ -77,10 +74,7 @@ class InternProfileSelfServiceTests(TestCase):
 			'skills-0-experience_months': '12',
 		})
 
-		self.assertEqual(response.status_code, 302, {
-			'profile': response.context['profile_form'].errors,
-			'skills': response.context['skills_formset'].errors,
-		})
+		self.assertEqual(response.status_code, 302)
 		self.assertEqual(response.url, reverse('intern-profile'))
 		verified_skill.refresh_from_db()
 		self.assertEqual(verified_skill.proficiency, 4)
