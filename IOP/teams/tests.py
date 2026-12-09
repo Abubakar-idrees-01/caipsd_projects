@@ -1,9 +1,14 @@
+from datetime import date, time, timedelta
+from decimal import Decimal
+
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import User
 from audit.models import ActivityLog
-from interns.models import InternProfile
+from availability.models import AvailabilitySlot
+from interns.models import InternProfile, InternSkill, Skill
 from notifications.models import Notification
 
 from .models import Team, TeamMembership
@@ -94,3 +99,49 @@ class TeamRosterTests(TestCase):
 		self.client.force_login(intern)
 
 		self.assertEqual(self.client.post(reverse('team-intern-remove', args=(self.team.pk, membership.pk))).status_code, 404)
+
+
+class TeamAvailabilityViewTests(TestCase):
+	def setUp(self):
+		self.lead = User.objects.create_user(email='lead@example.com', password='test-pass-12345')
+		self.intern_user = User.objects.create_user(email='intern@example.com', password='test-pass-12345')
+		self.team = Team.objects.create(name='Availability Team')
+		TeamMembership.objects.create(user=self.lead, team=self.team, role=TeamMembership.Role.LEAD)
+		TeamMembership.objects.create(user=self.intern_user, team=self.team, role=TeamMembership.Role.INTERN)
+		self.profile = InternProfile.objects.create(user=self.intern_user, default_weekly_capacity=10, timezone='Asia/Karachi')
+		self.skill = Skill.objects.create(name='Data analysis', category='AI & Data')
+		InternSkill.objects.create(intern=self.profile, skill=self.skill, proficiency=3)
+		self.week_start = timezone.localdate() - timedelta(days=timezone.localdate().weekday())
+		AvailabilitySlot.objects.create(intern=self.profile, weekday=0, start_time=time(9), end_time=time(12))
+		AvailabilitySlot.objects.create(intern=self.profile, weekday=1, start_time=time(13), end_time=time(15))
+
+	def test_lead_sees_timezone_aware_weekly_hours_capacity_and_skill_filter(self):
+		self.client.force_login(self.lead)
+
+		response = self.client.get(reverse('team-availability', args=(self.team.pk,)), {
+			'week': self.week_start.isoformat(),
+			'skill': str(self.skill.pk),
+		})
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(len(response.context['roster']), 1)
+		row = response.context['roster'][0]
+		self.assertEqual(row['days'][0]['hours'], Decimal('3'))
+		self.assertEqual(row['days'][1]['hours'], Decimal('2'))
+		self.assertEqual(row['remaining_capacity'], Decimal('10'))
+		self.assertContains(response, self.intern_user.email)
+		self.assertContains(response, 'Data analysis')
+
+	def test_lead_cannot_view_another_teams_availability(self):
+		other_team = Team.objects.create(name='Private Availability Team')
+		other_lead = User.objects.create_user(email='other-lead@example.com', password='test-pass-12345')
+		TeamMembership.objects.create(user=other_lead, team=other_team, role=TeamMembership.Role.LEAD)
+		self.client.force_login(self.lead)
+
+		self.assertEqual(self.client.get(reverse('team-availability', args=(other_team.pk,))).status_code, 404)
+
+	def test_invalid_skill_filter_does_not_break_team_view(self):
+		self.client.force_login(self.lead)
+		response = self.client.get(reverse('team-availability', args=(self.team.pk,)), {'skill': 'not-a-uuid'})
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(len(response.context['roster']), 1)

@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% block title %}Team availability · CAIPSD Intern Platform{% endblock %}
+{% block content %}
+<div class="dashboard-shell">
+  <a class="back-link" href="{% url 'team-roster' team.pk %}">← {{ team.name }} roster</a>
+  <div class="page-heading"><div><p class="eyebrow">TEAM LEAD WORKSPACE · AVAILABILITY</p><h1>Make a plan that fits.</h1><p class="muted">Weekly availability is shown in each intern’s local timezone. Remaining capacity includes active task reservations.</p></div><span class="status-pill"><span></span>{{ roster|length }} intern{{ roster|length|pluralize }}</span></div>
+  {% include 'partials/messages.html' %}
+  <section class="dashboard-card heatmap-controls"><div class="week-navigation"><a class="button button-outline" href="?week={{ previous_week|date:'Y-m-d' }}{% if selected_skill %}&skill={{ selected_skill }}{% endif %}">← Previous week</a><div><span class="eyebrow">WEEK OF</span><strong>{{ week_start|date:'M j' }} – {{ week_end|date:'M j, Y' }}</strong></div><a class="button button-outline" href="?week={{ next_week|date:'Y-m-d' }}{% if selected_skill %}&skill={{ selected_skill }}{% endif %}">Next week →</a></div>
+    <form method="get" class="skill-filter"><input type="hidden" name="week" value="{{ week_start|date:'Y-m-d' }}"><label for="skill-filter">Filter by intern skill</label><select id="skill-filter" name="skill"><option value="">All skills</option>{% for skill in skills %}<option value="{{ skill.pk }}" {% if selected_skill == skill.pk|stringformat:'s' %}selected{% endif %}>{{ skill.name }}</option>{% endfor %}</select><button class="button button-primary" type="submit">Apply</button>{% if selected_skill %}<a class="table-link" href="?week={{ week_start|date:'Y-m-d' }}">Clear filter</a>{% endif %}</form>
+  </section>
+  {% if roster %}<section class="availability-heatmap"><div class="heatmap-header"><div class="heatmap-person-heading">INTERN · LOCAL TIMEZONE</div>{% for day in roster.0.days %}<div>{{ day.date|date:'D' }}<small>{{ day.date|date:'M j' }}</small></div>{% endfor %}<div>FREE<br>CAPACITY</div></div>
+    {% for row in roster %}<article class="heatmap-row"><div class="heatmap-person"><strong>{{ row.membership.user.get_full_name|default:row.membership.user.email }}</strong><small>{{ row.membership.user.email }}</small><small>{{ row.profile.timezone|default:'Profile incomplete' }}</small><div class="heatmap-skills">{% for intern_skill in row.skills %}<span class="roster-skill {% if intern_skill.verification_status == 'VERIFIED' %}roster-skill-verified{% endif %}">{{ intern_skill.skill.name }}</span>{% empty %}<span class="roster-incomplete">No skills yet</span>{% endfor %}</div></div>
+      {% for day in row.days %}<div class="heat-cell {% if day.hours > 0 %}heat-cell-available{% else %}heat-cell-empty{% endif %}"><strong>{% if day.hours > 0 %}{{ day.hours|floatformat:1 }}h{% else %}—{% endif %}</strong><small>{% if day.hours > 0 %}available{% else %}no slots{% endif %}</small></div>{% endfor %}
+      <div class="capacity-cell"><strong>{{ row.remaining_capacity|floatformat:1 }}h</strong><small>remaining</small></div>
+    </article>{% endfor %}
+  </section>{% else %}<section class="dashboard-card empty-state"><span class="empty-icon">◷</span><h3>No matching interns</h3><p>This team has no active interns matching the selected skill. Clear the filter or add interns to the team.</p><a class="button button-outline" href="{% url 'team-roster' team.pk %}">Manage roster</a></section>{% endif %}
+</div>
+{% endblock %}
