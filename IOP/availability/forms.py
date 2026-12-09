@@ -20,12 +20,23 @@ class AvailabilitySlotForm(forms.ModelForm):
             'effective_until': forms.DateInput(attrs={'type': 'date'}),
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['weekday'].required = False
+        self.fields['start_time'].required = False
+        self.fields['end_time'].required = False
+        if not self.instance.pk:
+            self.fields['is_active'].initial = True
+
     def clean(self):
         cleaned = super().clean()
         start_time = cleaned.get('start_time')
         end_time = cleaned.get('end_time')
         effective_from = cleaned.get('effective_from')
         effective_until = cleaned.get('effective_until')
+        has_slot_value = any((cleaned.get('weekday') is not None, start_time is not None, end_time is not None))
+        if has_slot_value and not all((cleaned.get('weekday') is not None, start_time is not None, end_time is not None)):
+            raise forms.ValidationError('Choose a weekday and enter both start and end times.')
         if start_time and end_time and start_time >= end_time:
             self.add_error('end_time', 'End time must be after start time. Overnight slots should be entered as two weekday slots.')
         if effective_from and effective_until and effective_until < effective_from:

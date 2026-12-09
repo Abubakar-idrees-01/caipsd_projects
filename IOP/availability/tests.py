@@ -3,11 +3,14 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from django.test import TestCase, override_settings
+from django.urls import reverse
 
 from accounts.models import User
+from audit.models import ActivityLog
 from availability.models import AvailabilityException, AvailabilitySlot, WeeklyCapacityOverride
 from availability.services import get_availability_windows, get_capacity_hours, get_remaining_capacity_hours
 from interns.models import InternProfile
+from teams.models import Team, TeamMembership
 
 
 class AvailabilityServiceTests(TestCase):
@@ -71,3 +74,89 @@ class AvailabilityServiceTests(TestCase):
 	def test_capacity_requires_monday_week_start(self):
 		with self.assertRaisesMessage(ValueError, 'week_start must be a Monday.'):
 			get_capacity_hours(self.profile, date(2026, 3, 3))
+
+
+class AvailabilitySelfServiceTests(TestCase):
+	def setUp(self):
+		self.user = User.objects.create_user(email='availability@example.com', password='test-pass-12345')
+		self.team = Team.objects.create(name='Availability Team')
+		TeamMembership.objects.create(user=self.user, team=self.team, role=TeamMembership.Role.INTERN)
+		self.profile = InternProfile.objects.create(user=self.user, timezone='Asia/Karachi')
+
+	def test_intern_can_add_multiple_weekly_slots(self):
+		self.client.force_login(self.user)
+		response = self.client.post(reverse('intern-availability'), {
+			'action': 'save-recurring',
+			'slots-TOTAL_FORMS': '4',
+			'slots-INITIAL_FORMS': '0',
+			'slots-MIN_NUM_FORMS': '0',
+			'slots-MAX_NUM_FORMS': '1000',
+			'slots-0-weekday': '0',
+			'slots-0-start_time': '09:00',
+			'slots-0-end_time': '12:00',
+			'slots-0-is_active': 'on',
+			'slots-1-weekday': '0',
+			'slots-1-start_time': '13:00',
+			'slots-1-end_time': '16:00',
+			'slots-1-is_active': 'on',
+		})
+
+		self.assertEqual(response.status_code, 302, {
+			'formset': response.context['slots_formset'].errors,
+			'non_form': response.context['slots_formset'].non_form_errors(),
+		})
+		self.assertEqual(response.url, reverse('intern-availability'))
+		self.assertEqual(self.profile.availability_slots.filter(is_active=True).count(), 2)
+		self.assertTrue(ActivityLog.objects.filter(actor=self.user, action='intern.availability_updated').exists())
+
+	def test_overlapping_weekday_slots_are_rejected(self):
+		self.client.force_login(self.user)
+		response = self.client.post(reverse('intern-availability'), {
+			'action': 'save-recurring',
+			'slots-TOTAL_FORMS': '4',
+			'slots-INITIAL_FORMS': '0',
+			'slots-MIN_NUM_FORMS': '0',
+			'slots-MAX_NUM_FORMS': '1000',
+			'slots-0-weekday': '1',
+			'slots-0-start_time': '09:00',
+			'slots-0-end_time': '13:00',
+			'slots-0-is_active': 'on',
+			'slots-1-weekday': '1',
+			'slots-1-start_time': '12:00',
+			'slots-1-end_time': '16:00',
+			'slots-1-is_active': 'on',
+		})
+
+		self.assertEqual(response.status_code, 200)
+		self.assertIn(
+			'cannot overlap',
+			str(response.context['slots_formset'].non_form_errors()).lower(),
+		)
+		self.assertEqual(self.profile.availability_slots.count(), 0)
+
+	def test_intern_can_add_date_exception_and_monday_capacity_override(self):
+		self.client.force_login(self.user)
+		exception_response = self.client.post(reverse('intern-availability'), {
+			'action': 'add-exception',
+			'start_at': '2026-12-10T09:00',
+			'end_at': '2026-12-10T12:00',
+			'exception_type': AvailabilityException.ExceptionType.UNAVAILABLE,
+			'reason': 'Exam',
+		})
+		self.assertRedirects(exception_response, reverse('intern-availability'))
+		self.assertEqual(self.profile.availability_exceptions.count(), 1)
+
+		override_response = self.client.post(reverse('intern-availability'), {
+			'action': 'add-override',
+			'week_start': '2026-12-14',
+			'maximum_hours': '8',
+			'reason': 'Final exams',
+		})
+		self.assertRedirects(override_response, reverse('intern-availability'))
+		self.assertEqual(self.profile.capacity_overrides.get().maximum_hours, 8)
+
+	def test_lead_cannot_edit_an_intern_availability_page(self):
+		lead = User.objects.create_user(email='lead@example.com', password='test-pass-12345')
+		TeamMembership.objects.create(user=lead, team=self.team, role=TeamMembership.Role.LEAD)
+		self.client.force_login(lead)
+		self.assertEqual(self.client.get(reverse('intern-availability')).status_code, 403)

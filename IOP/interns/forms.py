@@ -62,6 +62,20 @@ class InternSkillForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['skill'].queryset = Skill.objects.filter(is_active=True)
+        self.fields['skill'].required = False
+        self.fields['proficiency'].required = False
+        self.fields['experience_months'].required = False
+
+    def clean(self):
+        cleaned = super().clean()
+        skill = cleaned.get('skill')
+        proficiency = cleaned.get('proficiency')
+        months = cleaned.get('experience_months')
+        if skill and proficiency is None:
+            cleaned['proficiency'] = 1
+        elif not skill and (proficiency is not None or months is not None):
+            raise forms.ValidationError('Choose a skill before entering proficiency or experience.')
+        return cleaned
 
 
 class InternSkillFormSetBase(BaseInlineFormSet):
