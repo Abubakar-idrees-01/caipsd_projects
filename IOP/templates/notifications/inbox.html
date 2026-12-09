@@ -1,0 +1,8 @@
+{% extends 'base.html' %}
+{% block title %}Notifications · CAIPSD Intern Platform{% endblock %}
+{% block content %}
+<div class="dashboard-shell narrow-shell"><a class="back-link" href="{% url 'dashboard' %}">← Workspace</a><div class="page-heading"><div><p class="eyebrow">YOUR ACCOUNT</p><h1>Notifications</h1><p class="muted">A private history of assignment updates, skill feedback, and team activity.</p></div><span class="status-pill"><span></span>{{ unread_count }} unread</span></div>
+  {% include 'partials/messages.html' %}
+  {% if notifications %}<section class="notification-list">{% for notification in notifications %}<article class="notification-card {% if not notification.read_at %}notification-unread{% endif %}"><div class="notification-card-head"><span class="notification-type">{{ notification.get_notification_type_display }}</span><time>{{ notification.created_at|date:'M j, Y · H:i' }}</time></div><h2>{{ notification.title }}</h2><p>{{ notification.message }}</p>{% if not notification.read_at %}<form method="post" action="{% url 'notification-read' notification.pk %}">{% csrf_token %}<button class="button button-outline notification-read-button" type="submit">Mark as read</button></form>{% else %}<span class="read-label">Read</span>{% endif %}</article>{% endfor %}</section>{% else %}<section class="dashboard-card empty-state"><span class="empty-icon">✳</span><h3>You’re all caught up</h3><p>Important updates from your team will appear here.</p></section>{% endif %}
+</div>
+{% endblock %}

@@ -71,6 +71,15 @@ def progress_update(request, assignment_id):
 
 
 @login_required
+def notification_inbox(request):
+	notifications = request.user.notifications.all()[:100]
+	return render(request, 'notifications/inbox.html', {
+		'notifications': notifications,
+		'unread_count': request.user.notifications.filter(read_at__isnull=True).count(),
+	})
+
+
+@login_required
 @require_POST
 def mark_notification_read(request, notification_id):
 	notification = get_object_or_404(Notification, pk=notification_id, recipient=request.user)
@@ -85,7 +94,7 @@ def mark_notification_read(request, notification_id):
 			entity_type='Notification',
 			entity_id=str(notification.pk),
 		)
-	return redirect(request.POST.get('next') or 'my-assignments')
+	return redirect('notification-inbox')
 
 
 @login_required
