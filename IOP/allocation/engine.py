@@ -21,9 +21,9 @@ SCORE_WEIGHTS = {
     'skill_match': 30,
     'availability_fit': 25,
     'capacity_fit': 15,
-    'reliability': 15,
+    'reliability': 10,
     'fairness': 10,
-    'training_growth': 5,
+    'training_growth': 10,
 }
 ACTIVE_ASSIGNMENT_STATUSES = (
     TaskAssignment.Status.OFFERED,
@@ -105,7 +105,7 @@ def _skill_factor(task, profile) -> tuple[Decimal, list[str]]:
                 reasons.append(f"{requirement.skill.name} must be lead-verified.")
             factors.append(Decimal('0'))
             continue
-        verification_multiplier = Decimal('1') if match.verification_status == match.VerificationStatus.VERIFIED else Decimal('0.75')
+        verification_multiplier = Decimal('1') if match.verification_status == match.VerificationStatus.VERIFIED else Decimal('0.8')
         factors.append((Decimal(match.proficiency) / Decimal('5')) * Decimal('100') * verification_multiplier)
     return sum(factors, Decimal('0')) / Decimal(len(factors)), reasons
 
@@ -134,6 +134,12 @@ def _fixed_slots_feasible(task, profile, windows) -> list[str]:
 
 
 def _reliability_factor(profile) -> Decimal:
+    completed_count = TaskAssignment.objects.filter(
+        intern=profile,
+        status=TaskAssignment.Status.COMPLETED,
+    ).count()
+    if completed_count < 3:
+        return Decimal('50')
     feedback = CompletionFeedback.objects.filter(assignment__intern=profile).aggregate(
         on_time_rate=Avg('on_time'),
         average_rating=Avg('rating'),

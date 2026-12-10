@@ -7,9 +7,9 @@ from django.test import TestCase
 from django.utils import timezone
 
 from accounts.models import User
-from allocation.engine import approve_recommendation, evaluate_candidate, run_allocation
+from allocation.engine import approve_recommendation, evaluate_candidate, run_allocation, _reliability_factor
 from allocation.models import AllocationRun, CandidateRecommendation
-from assignments.models import AssignmentSession, AssignmentWeeklyHours, TaskAssignment
+from assignments.models import AssignmentSession, AssignmentWeeklyHours, CompletionFeedback, TaskAssignment
 from availability.models import AvailabilitySlot
 from interns.models import InternProfile, InternSkill, Skill
 from tasks.models import Task, TaskSkillRequirement, TaskTimeSlot
@@ -71,11 +71,62 @@ class AllocationEngineTests(TestCase):
 
 		recommendation = run.recommendations.get(intern=self.profile)
 		self.assertEqual(run.algorithm_version, 'mvp-1')
-		self.assertEqual(sum(run.weights_snapshot.values()), 100)
+		self.assertEqual(run.weights_snapshot, {
+			'skill_match': 30,
+			'availability_fit': 25,
+			'capacity_fit': 15,
+			'fairness': 10,
+			'reliability': 10,
+			'training_growth': 10,
+		})
 		self.assertTrue(recommendation.eligible)
 		self.assertGreater(recommendation.match_score, 0)
 		self.assertEqual(recommendation.score_breakdown['skill_match'], 80)
 		self.assertIn('Meets the required skills', recommendation.explanation)
+
+	def test_self_declared_skill_counts_at_eighty_percent(self):
+		requirement = self.task.skill_requirements.get()
+		requirement.require_verified = False
+		requirement.save(update_fields=('require_verified',))
+
+		result = evaluate_candidate(self.task, self.profile)
+
+		self.assertTrue(result.eligible, result.explanation)
+		self.assertEqual(result.breakdown['skill_match'], 64)
+
+	def test_reliability_is_neutral_until_three_tasks_are_completed(self):
+		self.assertEqual(_reliability_factor(self.profile), Decimal('50'))
+		for rating in (1, 1):
+			completed = TaskAssignment.objects.create(
+				task=self.task,
+				intern=self.profile,
+				allocated_hours=1,
+				approved_by=self.lead,
+				status=TaskAssignment.Status.COMPLETED,
+				completed_at=timezone.now(),
+			)
+			CompletionFeedback.objects.create(
+				assignment=completed,
+				rated_by=self.lead,
+				rating=rating,
+				on_time=False,
+			)
+		self.assertEqual(_reliability_factor(self.profile), Decimal('50'))
+		third = TaskAssignment.objects.create(
+			task=self.task,
+			intern=self.profile,
+			allocated_hours=1,
+			approved_by=self.lead,
+			status=TaskAssignment.Status.COMPLETED,
+			completed_at=timezone.now(),
+		)
+		CompletionFeedback.objects.create(
+			assignment=third,
+			rated_by=self.lead,
+			rating=5,
+			on_time=True,
+		)
+		self.assertEqual(_reliability_factor(self.profile), Decimal('40'))
 
 	def test_allocation_run_requires_a_lead_for_task_team(self):
 		with self.assertRaises(PermissionDenied):
