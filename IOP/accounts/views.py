@@ -1,4 +1,6 @@
 from django.contrib.auth.decorators import login_required
+from django.db import connection
+from django.http import JsonResponse
 from django.shortcuts import render
 
 from interns.models import InternProfile, InternSkill
@@ -44,3 +46,12 @@ def dashboard(request):
 		'pending_skill_verifications': pending_skill_verifications,
 		'unread_notifications': request.user.notifications.filter(read_at__isnull=True).count(),
 	})
+
+def health(request):
+	try:
+		with connection.cursor() as cursor:
+			cursor.execute('SELECT 1')
+			cursor.fetchone()
+	except Exception:
+		return JsonResponse({'status': 'unhealthy'}, status=503)
+	return JsonResponse({'status': 'healthy', 'database': 'connected'})

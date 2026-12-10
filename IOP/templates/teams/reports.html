@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block title %}{{ team.name }} reports · CAIPSD Intern Platform{% endblock %}
+{% block content %}
+<div class="dashboard-shell">
+  <a class="back-link" href="{% url 'team-roster' team.pk %}">← {{ team.name }} roster</a>
+  <div class="page-heading"><div><p class="eyebrow">TEAM LEAD WORKSPACE · REPORTS</p><h1>{{ team.name }} overview</h1><p class="muted">Operational snapshot for the week starting {{ week_start|date:'M j, Y' }}.</p></div></div>
+  {% include 'partials/messages.html' %}
+  <section class="stat-grid report-stat-grid"><article class="stat-card"><span class="stat-icon">◎</span><small>ACTIVE INTERNS</small><strong>{{ metrics.intern_count }}</strong><span>{{ metrics.missing_availability }} profile{{ metrics.missing_availability|pluralize }} incomplete</span></article><article class="stat-card"><span class="stat-icon icon-mint">↗</span><small>TASKS</small><strong>{{ metrics.task_count }}</strong><span>{{ metrics.open_tasks }} open · {{ metrics.assigned_tasks }} assigned</span></article><article class="stat-card"><span class="stat-icon icon-coral">◷</span><small>WORKLOAD</small><strong>{{ metrics.workload_percent }}%</strong><span>{{ metrics.total_committed }}h committed of {{ metrics.total_capacity }}h capacity</span></article></section>
+  <section class="report-grid"><article class="dashboard-card"><p class="eyebrow">ASSIGNMENT STATUS</p><div class="report-status-list"><div><span>Pending offers</span><strong>{{ metrics.offers }}</strong></div><div><span>Accepted / in progress</span><strong>{{ metrics.in_progress }}</strong></div><div><span>Completed</span><strong>{{ metrics.completed }}</strong></div><div><span>Declined / expired</span><strong>{{ metrics.declined_or_expired }}</strong></div></div></article><article class="dashboard-card"><p class="eyebrow">RECENT ASSIGNMENTS</p>{% if recent_assignments %}<div class="recent-assignment-list">{% for assignment in recent_assignments %}<div><span><strong>{{ assignment.intern.user.get_full_name|default:assignment.intern.user.email }}</strong><small>{{ assignment.task.title }}</small></span><span class="task-status status-{{ assignment.status|lower }}">{{ assignment.get_status_display }}</span></div>{% endfor %}</div>{% else %}<p class="empty-inline">No assignments yet.</p>{% endif %}</article></section>
+</div>
+{% endblock %}

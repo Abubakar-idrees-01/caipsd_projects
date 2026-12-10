@@ -140,6 +140,25 @@ class TeamAvailabilityViewTests(TestCase):
 
 		self.assertEqual(self.client.get(reverse('team-availability', args=(other_team.pk,))).status_code, 404)
 
+	def test_team_lead_can_open_team_report(self):
+		self.client.force_login(self.lead)
+
+		response = self.client.get(reverse('team-reports', args=(self.team.pk,)))
+
+		self.assertEqual(response.status_code, 200)
+		self.assertContains(response, 'TEAM LEAD WORKSPACE · REPORTS')
+		self.assertEqual(response.context['metrics']['intern_count'], 1)
+
+	def test_other_lead_cannot_open_team_report(self):
+		other_team = Team.objects.create(name='Other Report Team')
+		other_lead = User.objects.create_user(email='report-lead@example.com', password='test-pass-12345')
+		TeamMembership.objects.create(user=other_lead, team=other_team, role=TeamMembership.Role.LEAD)
+		self.client.force_login(other_lead)
+
+		response = self.client.get(reverse('team-reports', args=(self.team.pk,)))
+
+		self.assertEqual(response.status_code, 404)
+
 	def test_invalid_skill_filter_does_not_break_team_view(self):
 		self.client.force_login(self.lead)
 		response = self.client.get(reverse('team-availability', args=(self.team.pk,)), {'skill': 'not-a-uuid'})

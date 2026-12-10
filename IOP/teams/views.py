@@ -11,9 +11,10 @@ from zoneinfo import ZoneInfo
 
 from accounts.models import User
 from audit.models import ActivityLog
-from availability.services import get_availability_windows, get_remaining_capacity_hours
+from availability.services import get_availability_windows, get_committed_hours, get_remaining_capacity_hours
 from interns.models import InternProfile, Skill
 from notifications.models import Notification
+from assignments.models import TaskAssignment
 
 from .forms import AddTeamInternForm
 from .models import Team, TeamMembership
@@ -83,6 +84,59 @@ def team_roster(request, team_id):
 		'memberships': memberships,
 		'intern_count': memberships.count(),
 		'add_form': form,
+	})
+
+
+@login_required
+def team_reports(request, team_id):
+	team = _lead_team_or_404(request.user, team_id)
+	today = timezone.localdate()
+	week_start = today - timedelta(days=today.weekday())
+	memberships = team.memberships.filter(
+		role=TeamMembership.Role.INTERN,
+		is_active=True,
+		user__is_active=True,
+	).select_related('user', 'user__intern_profile')
+
+	total_capacity = Decimal('0')
+	total_committed = Decimal('0')
+	profiles_missing_availability = 0
+	for membership in memberships:
+		try:
+			profile = membership.user.intern_profile
+		except InternProfile.DoesNotExist:
+			profile = None
+		if profile is None:
+			total_capacity += Decimal('0')
+			profiles_missing_availability += 1
+			continue
+		total_capacity += get_remaining_capacity_hours(profile, week_start, Decimal('0')) + get_committed_hours(profile, week_start)
+		total_committed += get_committed_hours(profile, week_start)
+		if not profile.availability_slots.filter(is_active=True).exists():
+			profiles_missing_availability += 1
+
+	assignments = TaskAssignment.objects.filter(task__team=team)
+	workload_percent = int((total_committed / total_capacity * 100)) if total_capacity > 0 else 0
+	metrics = {
+		'intern_count': memberships.count(),
+		'task_count': team.tasks.count(),
+		'open_tasks': team.tasks.filter(status='OPEN').count(),
+		'assigned_tasks': team.tasks.filter(status='ASSIGNED').count(),
+		'offers': assignments.filter(status=TaskAssignment.Status.OFFERED).count(),
+		'in_progress': assignments.filter(status__in=(TaskAssignment.Status.ACCEPTED, TaskAssignment.Status.IN_PROGRESS)).count(),
+		'completed': assignments.filter(status=TaskAssignment.Status.COMPLETED).count(),
+		'declined_or_expired': assignments.filter(status__in=(TaskAssignment.Status.DECLINED, TaskAssignment.Status.EXPIRED)).count(),
+		'total_capacity': total_capacity.quantize(Decimal('0.1')),
+		'total_committed': total_committed.quantize(Decimal('0.1')),
+		'workload_percent': workload_percent,
+		'missing_availability': profiles_missing_availability,
+	}
+	recent_assignments = assignments.select_related('task', 'intern__user').order_by('-assigned_at')[:20]
+	return render(request, 'teams/reports.html', {
+		'team': team,
+		'metrics': metrics,
+		'recent_assignments': recent_assignments,
+		'week_start': week_start,
 	})
 
 
